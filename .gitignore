@@ -1,0 +1,20 @@
+# The phone app has its own repo (radalv/classipod-sync); clone it here as classipod/.
+/classipod/
+
+# Built apps go on the Releases page, not in the repo.
+/dist/
+*.apk
+*.zip
+
+# C# build output
+itunes-bridge/bin/
+itunes-bridge/obj/
+itunes-bridge/publish/
+
+# Logs and editor files
+*.log
+.idea/
+.vscode/
+*.iml
+__pycache__/
+icon-preview.png
