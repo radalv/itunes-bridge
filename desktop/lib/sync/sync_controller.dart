@@ -159,20 +159,6 @@ class SyncController extends ChangeNotifier {
     if (config.enabled) await _startServer();
   }
 
-  /// IPv4 addresses a phone on the same network can use.
-  static Future<List<String>> localAddresses() async {
-    try {
-      final list = await NetworkInterface.list(type: InternetAddressType.IPv4);
-      return [
-        for (final i in list)
-          for (final a in i.addresses)
-            if (!a.isLoopback && !a.address.startsWith('169.254.')) a.address,
-      ];
-    } catch (_) {
-      return const [];
-    }
-  }
-
   // Pairing --------------------------------------------------------------
 
   void startPairing() {

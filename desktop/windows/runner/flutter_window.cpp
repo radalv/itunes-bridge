@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "network_info.h"
 #include "resource.h"
 #include "utils.h"
 
@@ -248,6 +249,15 @@ void FlutterWindow::HandleShellCall(const MethodCall& call, std::unique_ptr<Meth
       ::CloseHandle(snap);
     }
     result->Success(flutter::EncodableValue(found));
+  } else if (m == "pcAddresses") {
+    flutter::EncodableList list;
+    for (const auto& a : GetPcAddresses()) {
+      list.push_back(flutter::EncodableValue(flutter::EncodableMap{
+          {flutter::EncodableValue("address"), flutter::EncodableValue(a.address)},
+          {flutter::EncodableValue("hasGateway"), flutter::EncodableValue(a.has_gateway)},
+          {flutter::EncodableValue("category"), flutter::EncodableValue(a.category)}}));
+    }
+    result->Success(flutter::EncodableValue(list));
   } else if (m == "startedHidden") {
     result->Success(flutter::EncodableValue(start_hidden_));
   } else if (m == "quit") {

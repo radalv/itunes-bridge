@@ -5,6 +5,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'sync/pc_network.dart';
+
 class Shell {
   static const _channel = MethodChannel('music_sync/shell');
 
@@ -38,6 +40,18 @@ class Shell {
   /// Whether a program with this exe name is running, e.g. 'iTunes.exe'.
   static Future<bool> isRunning(String exe) async =>
       await _channel.invokeMethod<bool>('isRunning', {'exe': exe}) ?? false;
+
+  /// This PC's IPv4 addresses, with what Windows knows about each network.
+  static Future<List<PcAddress>> pcAddresses() async {
+    final list = await _channel.invokeListMethod<Map<Object?, Object?>>('pcAddresses') ?? const [];
+    return [
+      for (final m in list)
+        PcAddress(m['address'] as String, hasGateway: m['hasGateway'] == true, isPublic: m['category'] == 0),
+    ];
+  }
+
+  /// Windows Settings, where a network is switched to Private.
+  static Future<void> openNetworkSettings() => Process.run('explorer.exe', ['ms-settings:network']);
 
   static Future<bool> startedHidden() async => await _channel.invokeMethod<bool>('startedHidden') ?? false;
 

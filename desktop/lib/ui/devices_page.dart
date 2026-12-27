@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
+import '../shell.dart';
 import '../sync/adb.dart';
 import '../sync/manifest.dart';
+import '../sync/pc_network.dart';
 import '../sync/sync_controller.dart';
 import '../sync/sync_models.dart';
 import 'format.dart';
@@ -77,14 +79,28 @@ class _ServerCard extends StatefulWidget {
 }
 
 class _ServerCardState extends State<_ServerCard> {
-  List<String> _addresses = const [];
+  List<PcAddress> _networks = const [];
+  late final Timer _networkCheck;
+
+  List<String> get _addresses => [for (final a in _networks) a.address];
 
   @override
   void initState() {
     super.initState();
-    SyncController.localAddresses().then((a) {
-      if (mounted) setState(() => _addresses = a);
-    });
+    _checkNetwork();
+    // Follows changes made in Windows Settings while the tab is open.
+    _networkCheck = Timer.periodic(const Duration(seconds: 5), (_) => _checkNetwork());
+  }
+
+  @override
+  void dispose() {
+    _networkCheck.cancel();
+    super.dispose();
+  }
+
+  Future<void> _checkNetwork() async {
+    final a = await readPhoneAddresses();
+    if (mounted) setState(() => _networks = a);
   }
 
   @override
@@ -93,6 +109,12 @@ class _ServerCardState extends State<_ServerCard> {
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final c = s.config;
+    // A phone connected over Wi-Fi right now proves Windows lets it through.
+    final publicNetwork = c.enabled &&
+        c.wifi &&
+        s.running &&
+        _networks.any((a) => a.isPublic) &&
+        !s.sessions.values.any((l) => !l.viaUsb);
 
     final String status;
     if (!c.enabled) {
@@ -140,6 +162,7 @@ class _ServerCardState extends State<_ServerCard> {
         ]),
         const SizedBox(height: 4),
         Padding(padding: const EdgeInsets.only(left: 26), child: Text(usb, style: muted)),
+        if (publicNetwork) ...[const SizedBox(height: 12), const _PublicNetworkWarning()],
         const SizedBox(height: 8),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
@@ -168,6 +191,37 @@ class _ServerCardState extends State<_ServerCard> {
       builder: (_) => _PairDialog(sync: widget.sync, addresses: _addresses),
     );
     widget.sync.stopPairing();
+  }
+}
+
+/// Shown while Windows has the network as Public, where phones can't get in.
+class _PublicNetworkWarning extends StatelessWidget {
+  const _PublicNetworkWarning();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+      decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: BorderRadius.circular(8)),
+      child: Row(children: [
+        Icon(Icons.warning_amber, size: 20, color: scheme.onErrorContainer),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            'Phones may not find this PC on Wi-Fi: Windows has this network set as Public and usually blocks them. '
+            'If this is your home network, open its properties in Windows Settings and choose "Private network".',
+            style: TextStyle(color: scheme.onErrorContainer),
+          ),
+        ),
+        const SizedBox(width: 8),
+        TextButton(
+          onPressed: Shell.openNetworkSettings,
+          style: TextButton.styleFrom(foregroundColor: scheme.onErrorContainer),
+          child: const Text('Open settings'),
+        ),
+      ]),
+    );
   }
 }
 
