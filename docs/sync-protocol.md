@@ -106,7 +106,8 @@ The PC's playlists appear as Classipod playlists, and its ratings as stars.
 ## Sync order on the phone
 
 1. `POST /stats` (so the manifest that follows already has the merged counts)
-2. `GET /manifest`
+2. `GET /manifest`. After new plays the PC first gives iTunes up to 15 seconds to
+   update the phone's smart playlists, so this can take a while.
 3. download what is missing or changed (`/file/<id>`), sending progress over `/events`
 4. delete removed songs, write `.m3u` files
 5. `POST /report`

@@ -82,6 +82,17 @@ class SyncController extends ChangeNotifier {
   /// deviceId -> trackId -> file on the PC, from the last manifest sent.
   final _served = <String, Map<String, String>>{};
   Future<void> _statsQueue = Future.value();
+
+  /// deviceId -> its smart playlists' songs just before its plays were saved.
+  final _beforeStats = <String, Map<String, Set<String>>>{};
+  final _recheckAfterSync = <String>{};
+  final _recheckTimers = <String, Timer>{};
+
+  /// How long to give iTunes to update smart playlists after new plays.
+  /// Shorter in tests.
+  Duration smartPoll = const Duration(seconds: 1);
+  Duration smartWait = const Duration(seconds: 15);
+  Duration smartRecheck = const Duration(minutes: 1);
   bool _disposed = false;
 
   String get pcName => Platform.localHostname;
@@ -115,12 +126,18 @@ class SyncController extends ChangeNotifier {
 
   Future<void> _stopServer() async {
     adb.stop();
+    for (final t in _recheckTimers.values) {
+      t.cancel();
+    }
+    _recheckTimers.clear();
     _udp?.close();
     _udp = null;
-    for (final s in sessions.values) {
+    // Closing one takes it out of sessions, so go through a copy.
+    final open = sessions.values.toList();
+    sessions.clear();
+    for (final s in open) {
       await s.socket.close();
     }
-    sessions.clear();
     await _server?.close(force: true);
     _server = null;
   }
@@ -211,6 +228,55 @@ class SyncController extends ChangeNotifier {
     final library = lib.library;
     if (library == null) return null;
     return statManifest(buildManifest(library, d.playlistIds));
+  }
+
+  // Smart playlists after new plays ----------------------------------------
+  // iTunes updates smart playlists a moment after plays are saved. A phone
+  // asks for its songs right after sending plays, so it has to wait for that.
+
+  /// The phone's smart playlists read from iTunes; null when there are none
+  /// or iTunes is closed.
+  Future<Map<String, Set<String>>?> _smartSongs(SyncDevice d) async {
+    List<String> smartIds() => [
+          for (final p in expandPlaylists(lib.library!, d.playlistIds))
+            if (p.isSmart) p.id,
+        ];
+    if (lib.library == null || smartIds().isEmpty) return null;
+    final ids = smartIds();
+    if (await lib.refreshSmartPlaylists(ids) < ids.length) return null;
+    return {for (final id in ids) id: {...?lib.library!.playlistById[id]?.trackIds}};
+  }
+
+  static bool _sameSongs(Map<String, Set<String>> a, Map<String, Set<String>> b) =>
+      a.length == b.length && a.keys.every((k) => setEquals(a[k], b[k]));
+
+  /// Returns once the playlists changed and stopped changing, or after
+  /// [smartWait] (the plays may not matter to these playlists).
+  Future<void> _waitForSmartPlaylists(SyncDevice d, Map<String, Set<String>> before) async {
+    final clock = Stopwatch()..start();
+    Map<String, Set<String>>? last;
+    var same = 0;
+    while (true) {
+      final now = await _smartSongs(d);
+      if (now == null || _disposed) return;
+      same = last != null && _sameSongs(now, last) ? same + 1 : 0;
+      last = now;
+      if (same >= 2 && !_sameSongs(now, before)) return;
+      if (clock.elapsed >= smartWait) return;
+      await Future<void>.delayed(smartPoll);
+    }
+  }
+
+  /// In case iTunes took longer than that: look once more after the sync, and
+  /// have the phone sync again if its songs are different now.
+  Future<void> _checkAgain(SyncDevice d) async {
+    if (_disposed || !d.autoSync || !config.devices.contains(d)) return;
+    final served = _served[d.id];
+    if (served == null || await _smartSongs(d) == null) return;
+    final m = await manifestFor(d);
+    if (m == null || _disposed || setEquals({for (final e in m.entries) e.track.id}, served.keys.toSet())) return;
+    _log('iTunes changed the songs for ${d.name} after its sync');
+    requestSync(d);
   }
 
   // Requests -------------------------------------------------------------
@@ -348,6 +414,11 @@ class SyncController extends ChangeNotifier {
       final n = await lib.refreshSmartPlaylists(expandPlaylists(library, device.playlistIds).map((p) => p.id));
       if (n > 0) _log('Read $n smart playlist${n == 1 ? '' : 's'} for ${device.name} from iTunes (up to the minute)');
     }
+    final before = _beforeStats.remove(device.id);
+    if (before != null) {
+      await _waitForSmartPlaylists(device, before);
+      _recheckAfterSync.add(device.id); // started when the phone reports it's done
+    }
     final m = await manifestFor(device);
     if (m == null) return _json(req.response, 503, {'error': 'The iTunes library is still loading'});
     _served[device.id] = {for (final e in m.entries) e.track.id: e.source};
@@ -437,6 +508,10 @@ class SyncController extends ChangeNotifier {
       device.openBatchId = batchId;
       device.openBatchDone = [];
     }
+    if (changes.isNotEmpty && !_beforeStats.containsKey(device.id)) {
+      final before = await _smartSongs(device);
+      if (before != null) _beforeStats[device.id] = before;
+    }
     final already = device.openBatchDone.toSet();
     final unknown = <String>[];
     var applied = 0, plays = 0, skips = 0, ratings = 0;
@@ -492,6 +567,10 @@ class SyncController extends ChangeNotifier {
     _save();
     final s = sessions[device.id];
     if (s != null) s.stage = null;
+    if (j['result'] == 'ok' && _recheckAfterSync.remove(device.id)) {
+      _recheckTimers[device.id]?.cancel();
+      _recheckTimers[device.id] = Timer(smartRecheck, () => unawaited(_checkAgain(device)));
+    }
     _log(j['result'] == 'ok' ? '${device.name} finished syncing' : '${device.name}: sync failed (${j['message']})',
         error: j['result'] != 'ok');
     return _json(req.response, 200, {'ok': true});

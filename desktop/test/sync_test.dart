@@ -46,6 +46,21 @@ class FakeLibrary extends LibraryController {
     if (id == failOn) throw Exception('iTunes closed');
     writes.add(id);
     library!.byId[id]!.applyBridge(fields);
+    readsUntilUpdate = updateAfterReads;
+  }
+
+  /// Like iTunes: the smart playlist P2 follows new plays only a bit later.
+  int updateAfterReads = 0;
+  int? readsUntilUpdate;
+  List<String>? smartAfter;
+
+  @override
+  Future<int> refreshSmartPlaylists(Iterable<String> ids) async {
+    if (readsUntilUpdate case final n? when smartAfter != null) {
+      if (n == 0) library!.playlistById['P2']!.trackIds = smartAfter!;
+      readsUntilUpdate = n - 1;
+    }
+    return ids.where((id) => library!.playlistById[id]!.isSmart).length;
   }
 }
 
@@ -120,6 +135,49 @@ void main() {
       final type = res.headers.contentType?.mimeType;
       return (res.statusCode, type == 'application/json' ? jsonDecode(utf8.decode(bytes)) : bytes);
     }
+
+    Future<String> pairWithSmartPlaylist() async {
+      lib.library!.playlistById['P2']!.trackIds = [idA];
+      lib.smartAfter = [idB];
+      sync.smartPoll = const Duration(milliseconds: 5);
+      sync.startPairing();
+      final paired = await call('POST', '/pair', body: {'code': sync.pairingCode, 'name': 'Test phone'});
+      sync.config.devices.single.playlistIds.add('P2');
+      return (paired.$2 as Map)['token'] as String;
+    }
+
+    Future<List<Object?>> songs(String token) async =>
+        [for (final t in ((await call('GET', '/manifest', token: token)).$2 as Map)['tracks'] as List) (t as Map)['id']];
+
+    const played = {
+      'batchId': 'b1',
+      'changes': [
+        {'id': idA, 'plays': 1, 'lastPlayed': '2026-03-01T10:00:00Z'},
+      ],
+    };
+
+    test('songs wait for iTunes to update the smart playlist after plays', () async {
+      final token = await pairWithSmartPlaylist();
+      expect(await songs(token), [idA]);
+      lib.updateAfterReads = 6;
+      await call('POST', '/stats', token: token, body: played);
+      expect(await songs(token), [idB]);
+    });
+
+    test('a very late smart playlist update makes the phone sync again', () async {
+      sync.smartWait = const Duration(milliseconds: 20);
+      sync.smartRecheck = const Duration(milliseconds: 50);
+      final token = await pairWithSmartPlaylist();
+      final ws = await WebSocket.connect('${base.replaceFirst('http', 'ws')}/events?token=$token');
+      final asked = ws.first;
+      lib.updateAfterReads = 1000;
+      await call('POST', '/stats', token: token, body: played);
+      expect(await songs(token), [idA]);
+      lib.readsUntilUpdate = 0;
+      await call('POST', '/report', token: token, body: {'result': 'ok'});
+      expect(jsonDecode(await asked.timeout(const Duration(seconds: 5)) as String), {'type': 'syncRequest'});
+      await ws.close();
+    });
 
     test('pair, manifest, download with resume, stats once', () async {
       expect((await call('GET', '/hello')).$1, 200);
