@@ -53,6 +53,9 @@ The phone remembers the PC by `pcId` and its last address.
 }
 ```
 
+* `sortName`, `sortArtist`, `sortAlbumArtist` and `sortAlbum` are iTunes' own
+  sort names (Get Info > Sorting), only sent for songs that have them. The
+  phone sorts by them, with iTunes' rules (`name_order.dart`).
 * `path` is relative to the music folder the user chose on the phone, always
   with `/`. It is stable between syncs.
 * A song needs copying when the phone has no file at `path` or its size
@@ -81,7 +84,8 @@ The phone keeps a log of what happened since the last successful upload:
   the log after a 200. Re-sending the same `batchId` is safe: the PC remembers
   which batches (and which songs of an interrupted batch) it already applied.
 * 503 means iTunes could not be reached: keep the log and try later.
-* The phone shows `playCount` from the manifest plus its own not-yet-uploaded plays.
+* The phone shows `playCount`, `skipCount` and `playDate` from the manifest plus
+  its own plays and skips that are not uploaded yet.
 
 ## The phone app (Classipod Sync)
 

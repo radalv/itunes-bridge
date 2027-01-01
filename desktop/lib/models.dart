@@ -10,6 +10,10 @@ class Track {
     this.albumArtist,
     this.album,
     this.genre,
+    this.sortName,
+    this.sortArtist,
+    this.sortAlbumArtist,
+    this.sortAlbum,
     this.kind,
     this.year,
     this.trackNumber,
@@ -38,6 +42,9 @@ class Track {
   final int xmlId;
 
   String? name, artist, albumArtist, album, genre, kind;
+
+  /// Get Info > Sorting in iTunes. Null when it sorts by the shown name.
+  String? sortName, sortArtist, sortAlbumArtist, sortAlbum;
   int? year, trackNumber, discNumber, bitRate;
 
   /// File size in bytes; with the file name it identifies a moved file.
@@ -77,6 +84,10 @@ class Track {
       albumArtist: d['Album Artist'] as String?,
       album: d['Album'] as String?,
       genre: d['Genre'] as String?,
+      sortName: d['Sort Name'] as String?,
+      sortArtist: d['Sort Artist'] as String?,
+      sortAlbumArtist: d['Sort Album Artist'] as String?,
+      sortAlbum: d['Sort Album'] as String?,
       kind: d['Kind'] as String?,
       year: d['Year'] as int?,
       trackNumber: d['Track Number'] as int?,

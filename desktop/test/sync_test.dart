@@ -88,6 +88,20 @@ void main() {
         '#EXTINF:200,AC/DC - Song\nAC_DC/T.N.T/Song (2).mp3\n');
   });
 
+  test('iTunes sort names go to the phone, only where set', () {
+    final t = Track.fromPlist({
+      'Track ID': 1,
+      'Persistent ID': idA,
+      'Name': '100 Million Miles',
+      'Sort Name': 'HUNDRED MILLION MILES',
+      'Artist': 'THE KILLERS',
+      'Sort Artist': 'KILLERS',
+    });
+    final json = ManifestEntry(t, r'E:\a.mp3', 'a.mp3', 1).toJson();
+    expect((json['sortName'], json['sortArtist']), ('HUNDRED MILLION MILES', 'KILLERS'));
+    expect(json.keys, isNot(contains('sortAlbum')));
+  });
+
   test('phone stats: counts add up, newer dates win, phone rating wins', () {
     final t = track(idA, r'E:\a.mp3')..rating = 60;
     expect(
